@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Blackthorne Retro Game</title>
+    <style>
+        html, body, #dos {
+            width: 100%;
+            height: 100%;
+            margin: 0;
+            padding: 0;
+            background: #000;
+            overflow: hidden;
+        }
+    </style>
+</head>
+<body>
+    <div id="dos"></div>
+    <script>
+        const cdnBase = ["https://v8.js-dos", ".com/latest/"].join("");
+        const jszipUrl = ["https://cdnjs.cloudflare", ".com/ajax/libs/jszip/3.10.1/jszip.min.js"].join("");
+
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = cdnBase + "js-dos.css";
+        document.head.appendChild(link);
+
+        function loadScript(src) {
+            return new Promise((resolve, reject) => {
+                const s = document.createElement("script");
+                s.src = src;
+                s.onload = resolve;
+                s.onerror = reject;
+                document.head.appendChild(s);
+            });
+        }
+
+        async function start() {
+            await Promise.all([
+                loadScript(cdnBase + "js-dos.js"),
+                loadScript(jszipUrl)
+            ]);
+
+            const [resGame, resSave] = await Promise.all([
+                fetch("./blackthorne.zip", { cache: "no-store" }),
+                fetch("./blackthorne-ready.zip", { cache: "no-store" })
+            ]);
+
+            const gameZip = await JSZip.loadAsync(await resGame.arrayBuffer());
+            const saveZip = await JSZip.loadAsync(await resSave.arrayBuffer());
+            const finalZip = new JSZip();
+
+            for (const [path, fileObj] of Object.entries(gameZip.files)) {
+                if (!fileObj.dir) {
+                    const baseName = path.split("/").pop().toUpperCase();
+                    finalZip.file(baseName, await fileObj.async("uint8array"));
+                }
+            }
+
+            for (const [path, fileObj] of Object.entries(saveZip.files)) {
+                if (!fileObj.dir) {
+                    const baseName = path.split("/").pop().toUpperCase();
+                    finalZip.file(baseName, await fileObj.async("uint8array"));
+                }
+            }
+
+            const mergedZipBytes = await finalZip.generateAsync({ type: "uint8array" });
+
+            const dosboxConf = `
+[dosbox]
+memsize=16
+
+[cpu]
+core=auto
+cputype=auto
+cycles=10000
+
+[sblaster]
+sbtype=sb16
+sbbase=220
+irq=7
+dma=1
+hdma=5
+
+[autoexec]
+mount c .
+c:
+BTHORNE.EXE
+`;
+
+            Dos(document.getElementById("dos"), {
+                backend: "dosbox",
+                dosboxConf: dosboxConf,
+                initFs: mergedZipBytes,
+                autoStart: true
+            });
+        }
+
+        start();
+    </script>
+</body>
+</html>
